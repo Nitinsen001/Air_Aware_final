@@ -196,58 +196,84 @@ button[kind="header"] svg {
 </style>
 """, unsafe_allow_html=True)
 
-# ── AQI CONFIG ─────────────────────────────────────────────────────────────────
+# ── AQI CONFIG (exact from model.py + UI display fields) ─────────────────────
+# AQI Categories — exact from model.py
 AQI_CATEGORIES = {
-    'Good':                {'range':(0,50),    'color':'#16a34a','bg':'#f0fdf4','border':'#86efac','icon':'😊','label':'Good',       'hex3d':'0x22c55e'},
-    'Satisfactory':        {'range':(51,100),  'color':'#15803d','bg':'#dcfce7','border':'#6ee7b7','icon':'🙂','label':'Satisfactory','hex3d':'0x4ade80'},
-    'Moderately Polluted': {'range':(101,200), 'color':'#b45309','bg':'#fffbeb','border':'#fcd34d','icon':'😐','label':'Moderate',    'hex3d':'0xfbbf24'},
-    'Poor':                {'range':(201,300), 'color':'#c2410c','bg':'#fff7ed','border':'#fdba74','icon':'😷','label':'Poor',        'hex3d':'0xf97316'},
-    'Very Poor':           {'range':(301,400), 'color':'#dc2626','bg':'#fef2f2','border':'#fca5a5','icon':'🤢','label':'Very Poor',   'hex3d':'0xef4444'},
-    'Severe':              {'range':(401,500), 'color':'#991b1b','bg':'#fee2e2','border':'#f87171','icon':'☠️','label':'Severe',      'hex3d':'0xb91c1c'},
-    'Hazardous':           {'range':(501,9999),'color':'#450a0a','bg':'#fce7e7','border':'#f87171','icon':'⛔','label':'Hazardous',   'hex3d':'0x7f1d1d'},
-}
-ADVICE = {
-    'Good':                'Air quality is satisfactory. Safe to enjoy all outdoor activities!',
-    'Satisfactory':        'Acceptable quality. Sensitive groups should limit prolonged outdoor exposure.',
-    'Moderately Polluted': 'Sensitive groups should reduce outdoor activities. Consider an N95 mask.',
-    'Poor':                'Avoid outdoor activities. Use N95/N99 masks. Run air purifiers indoors.',
-    'Very Poor':           'May cause respiratory illness. Stay indoors. Consult a doctor if symptomatic.',
-    'Severe':              'Serious health effects. Remain indoors with N95/N99 masks. Minimize exposure.',
-    'Hazardous':           'EMERGENCY! Avoid ALL outdoor activities. Stay in air-purified rooms.',
+    'Good':                {'range': (0, 50),   'color': '#2ca02c', 'advice': 'Air quality is satisfactory. Enjoy outdoor activities!',
+                           'bg': '#f0fdf4', 'border': '#86efac', 'icon': '😊', 'label': 'Good',        'hex3d': '0x2ca02c'},
+    'Satisfactory':        {'range': (51, 100),  'color': '#90ee90', 'advice': 'Air quality is acceptable. Sensitive groups should limit outdoor exposure.',
+                           'bg': '#dcfce7', 'border': '#6ee7b7', 'icon': '🙂', 'label': 'Satisfactory', 'hex3d': '0x90ee90'},
+    'Moderately Polluted': {'range': (101, 200), 'color': '#ffd700', 'advice': 'Members of sensitive groups should reduce outdoor activities. Wear N95 masks if going out.',
+                           'bg': '#fffbeb', 'border': '#fcd34d', 'icon': '😐', 'label': 'Moderate',     'hex3d': '0xffd700'},
+    'Poor':                {'range': (201, 300), 'color': '#ff8c00', 'advice': 'Avoid outdoor activities. Wear N95/N99 masks. Use air purifiers indoors.',
+                           'bg': '#fff7ed', 'border': '#fdba74', 'icon': '😷', 'label': 'Poor',         'hex3d': '0xff8c00'},
+    'Very Poor':           {'range': (301, 400), 'color': '#ff4500', 'advice': 'Exposure may cause respiratory illness. Stay indoors. Use air purifiers. Consult doctor.',
+                           'bg': '#fef2f2', 'border': '#fca5a5', 'icon': '🤢', 'label': 'Very Poor',    'hex3d': '0xff4500'},
+    'Severe':              {'range': (401, 500), 'color': '#8b0000', 'advice': 'Serious health effects. Remain indoors. Wear N95/N99 masks. Minimize outdoor exposure.',
+                           'bg': '#fee2e2', 'border': '#f87171', 'icon': '☠️', 'label': 'Severe',       'hex3d': '0x8b0000'},
+    'Hazardous':           {'range': (501, 600), 'color': '#111111', 'advice': 'EMERGENCY! Avoid all outdoor activities. Wear protective masks. Stay in air-purified rooms.',
+                           'bg': '#fce7e7', 'border': '#f87171', 'icon': '⛔', 'label': 'Hazardous',    'hex3d': '0x111111'},
 }
 
-def get_aqi_cat(v):
-    for cat, d in AQI_CATEGORIES.items():
-        if d['range'][0] <= v <= d['range'][1]:
-            return cat, d
+def get_aqi_category(aqi_value):
+    """Returns category and details for given AQI value — exact from model.py"""
+    aqi_value = round(aqi_value)  # round to fix decimal gap between ranges
+    for category, details in AQI_CATEGORIES.items():
+        if details['range'][0] <= aqi_value <= details['range'][1]:
+            return category, details
     return 'Hazardous', AQI_CATEGORIES['Hazardous']
 
-# ── DATA & MODEL ───────────────────────────────────────────────────────────────
+# ── DATA & MODEL (exact lines from model.py) ───────────────────────────────────
 @st.cache_data(show_spinner=False)
 def load_data():
     return pd.read_csv('city_day.csv')
 
 @st.cache_data(show_spinner=False)
 def run_forecast(city_name, _df):
-    cd = _df[_df['City'] == city_name].copy()
-    cd['Date'] = pd.to_datetime(cd['Date'])
-    cd = cd.sort_values('Date').reset_index(drop=True)
-    cd['AQI'] = cd['AQI'].fillna(method='ffill').fillna(method='bfill').interpolate()
-    cd = cd.dropna(subset=['AQI']).reset_index(drop=True)
-    Q1, Q3 = cd['AQI'].quantile(0.25), cd['AQI'].quantile(0.75)
-    cd['AQI'] = cd['AQI'].clip(lower=Q1-1.5*(Q3-Q1), upper=Q3+1.5*(Q3-Q1))
-    pdata = cd[['Date','AQI']].rename(columns={'Date':'ds','AQI':'y'})
-    m = Prophet(yearly_seasonality=True, weekly_seasonality=True, daily_seasonality=False)
-    m.fit(pdata)
-    preds = m.predict(pdata[['ds']])
-    rmse = np.sqrt(mean_squared_error(pdata['y'].values, preds['yhat'].values))
-    fut = m.make_future_dataframe(periods=10)
-    fc = m.predict(fut)
-    hist90 = fc[fc['ds'].isin(pdata['ds'])][['ds','yhat','yhat_lower','yhat_upper']].tail(90)
-    fc10 = fc[fc['ds'] > pdata['ds'].max()][['ds','yhat','yhat_lower','yhat_upper']].reset_index(drop=True)
-    mn, mx = pdata['y'].min(), pdata['y'].max()
-    fc10['yhat'] = fc10['yhat'].clip(lower=mn*0.5, upper=mx*1.2)
-    return pdata, hist90, fc10, rmse
+    # Filter and prepare data — exact from model.py
+    city_data = _df[_df['City'] == city_name].copy()
+    city_data['Date'] = pd.to_datetime(city_data['Date'])
+    city_data = city_data.sort_values('Date').reset_index(drop=True)
+
+    # Clean data — exact from model.py
+    city_data['AQI'] = city_data['AQI'].fillna(method='ffill').fillna(method='bfill')
+    city_data['AQI'] = city_data['AQI'].interpolate(method='linear')
+    city_data = city_data.dropna(subset=['AQI']).reset_index(drop=True)
+
+    # Remove outliers beacuse it makes the model skewed — exact from model.py
+    Q1 = city_data['AQI'].quantile(0.25)
+    Q3 = city_data['AQI'].quantile(0.75)
+    IQR = Q3 - Q1
+    city_data['AQI'] = city_data['AQI'].clip(lower=Q1 - 1.5*IQR, upper=Q3 + 1.5*IQR)
+
+    # Prepare for Prophet — exact from model.py
+    prophet_data = city_data[['Date', 'AQI']].rename(columns={'Date': 'ds', 'AQI': 'y'})
+
+    # Train Prophet model — exact from model.py
+    model = Prophet(yearly_seasonality=True, weekly_seasonality=True, daily_seasonality=False)
+    model.fit(prophet_data)
+
+    # Calculate RMSE — exact from model.py
+    predictions = model.predict(prophet_data[['ds']])
+    rmse = np.sqrt(mean_squared_error(prophet_data['y'].values, predictions['yhat'].values))
+
+    # Make 10-day forecast — exact from model.py
+    future_dates = model.make_future_dataframe(periods=10)
+    forecast = model.predict(future_dates)
+    forecast_10days = forecast[forecast['ds'] > prophet_data['ds'].max()][['ds', 'yhat']].reset_index(drop=True)
+
+    # Clip values — exact from model.py
+    min_aqi = prophet_data['y'].min()
+    max_aqi = prophet_data['y'].max()
+    forecast_10days['yhat'] = forecast_10days['yhat'].clip(lower=min_aqi * 0.5, upper=max_aqi * 1.2)
+
+    # UI-only: add confidence bands and historical fit for charts
+    hist90 = predictions[['ds', 'yhat', 'yhat_lower', 'yhat_upper']].tail(90)
+    conf = forecast[forecast['ds'] > prophet_data['ds'].max()][['ds', 'yhat_lower', 'yhat_upper']].reset_index(drop=True)
+    forecast_10days['yhat_lower'] = conf['yhat_lower'].values
+    forecast_10days['yhat_upper'] = conf['yhat_upper'].values
+
+    return prophet_data, hist90, forecast_10days, rmse
 
 # ── 3D ORB COMPONENT ───────────────────────────────────────────────────────────
 def three_js_orb(aqi_value: float, color_hex: str, label: str, height: int = 320):
@@ -426,7 +452,7 @@ st.markdown("""
 <div style="
   position:relative; overflow:hidden;
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 40%, #0c1445 100%);
-  border-radius: 24px; padding: 44px 48px; margin-bottom: 28px;
+  border-radius: 20px; padding: 28px 36px; margin-bottom: 16px;
   animation: fadeUp 0.7s ease forwards;
 ">
   <!-- bubble decorations -->
@@ -542,16 +568,16 @@ else:
     city = st.session_state.get("last_city", selected_city)
 
     with st.spinner(f"⚡ Training Prophet model for **{city}**…"):
-        pdata, hist90, fc10, rmse = run_forecast(city, df_raw)
+        prophet_data, hist90, forecast_10days, rmse = run_forecast(city, df_raw)
 
-    avg_aqi = fc10['yhat'].mean()
-    avg_cat, avg_d = get_aqi_cat(avg_aqi)
-    hist_avg = pdata['y'].mean()
+    avg_aqi = forecast_10days['yhat'].mean()
+    avg_cat, avg_d = get_aqi_category(avg_aqi)
+    hist_avg = prophet_data['y'].mean()
     delta = avg_aqi - hist_avg
 
     # ── City header ──────────────────────────────────────────────────────────
     st.markdown(f"""
-    <div style="display:flex;align-items:center;gap:16px;margin-bottom:24px;animation:fadeUp 0.5s ease both;">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;animation:fadeUp 0.5s ease both;">
       <div style="
         width:50px;height:50px;border-radius:14px;
         background:linear-gradient(135deg,#0284c7,#7c3aed);
@@ -578,22 +604,18 @@ else:
         three_js_orb(avg_aqi, avg_d['hex3d'], avg_d['label'], height=300)
         st.markdown(f"""
         <div style="text-align:center;margin-top:-8px;animation:fadeIn 1s 0.5s ease both;">
-          <div style="font-size:0.78rem;color:#94a3b8;font-weight:500;">{avg_d['icon']} {ADVICE.get(avg_cat,'')[:60]}…</div>
+          <div style="font-size:0.78rem;color:#94a3b8;font-weight:500;">{avg_d['icon']} {avg_d['advice'][:60]}…</div>
         </div>
         """, unsafe_allow_html=True)
 
     with col_kpis:
-        # Animated KPI cards (2x2 grid)
+        # Animated KPI cards (2 cards only)
         kpi_data = [
             ("📅", "#eff6ff", "#1d4ed8", "#bfdbfe", "Forecast Days", "10", ""),
             ("📈", avg_d['bg'], avg_d['color'], avg_d['border'], "Avg AQI (10 Days)", f"{avg_aqi:.1f}", avg_cat),
-            ("🎯", "#faf5ff", "#7c3aed", "#c4b5fd", "Model RMSE", f"{rmse:.2f}", "Prediction Error"),
-            ("📊", "#fff7ed", "#c2410c", "#fdba74", "Historical Avg", f"{hist_avg:.1f}", f"{'▲' if delta>0 else '▼'} {abs(delta):.1f} vs forecast"),
         ]
-        row1 = st.columns(2)
-        row2 = st.columns(2)
-        grid = [row1[0], row1[1], row2[0], row2[1]]
-        for col, (icon, bg, color, border, label, val, sub) in zip(grid, kpi_data):
+        cols = st.columns(2)
+        for col, (icon, bg, color, border, label, val, sub) in zip(cols, kpi_data):
             sub_html = f'<div style="font-size:0.75rem;font-weight:600;color:{"#16a34a" if "▼" in sub else "#dc2626" if "▲" in sub else "#94a3b8"};margin-top:3px;">{sub}</div>' if sub else ""
             with col:
                 st.markdown(f"""
@@ -613,7 +635,7 @@ else:
                 </div>
                 """, unsafe_allow_html=True)
 
-    st.markdown("<div style='height:24px'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
 
     # ── Health Advisory Banner ─────────────────────────────────────────────────
     st.markdown(f"""
@@ -621,7 +643,7 @@ else:
       position:relative; overflow:hidden;
       background: linear-gradient(135deg, {avg_d['color']}18, {avg_d['color']}08);
       border: 2px solid {avg_d['border']};
-      border-radius:18px; padding:24px 28px; margin-bottom:24px;
+      border-radius:14px; padding:16px 20px; margin-bottom:14px;
       animation: fadeUp 0.6s 0.2s ease both;
     ">
       <div style="position:absolute;right:-30px;top:-30px;width:160px;height:160px;border-radius:50%;background:radial-gradient(circle,{avg_d['color']}22,transparent 70%);"></div>
@@ -632,7 +654,7 @@ else:
         <div style="flex:1;min-width:200px;">
           <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:1.2px;color:#94a3b8;margin-bottom:4px;">Health Advisory · Overall Outlook</div>
           <div style="font-size:1.4rem;font-weight:900;color:{avg_d['color']};letter-spacing:-0.3px;margin-bottom:5px;">{avg_cat}</div>
-          <div style="font-size:0.88rem;color:#475569;line-height:1.6;">{ADVICE.get(avg_cat,'')}</div>
+          <div style="font-size:0.88rem;color:#475569;line-height:1.6;">{avg_d['advice']}</div>
         </div>
         <div style="background:white;border-radius:16px;padding:18px 26px;border:2px solid {avg_d['border']};text-align:center;box-shadow:0 4px 16px {avg_d['color']}22;flex-shrink:0;">
           <div style="font-size:3.2rem;font-weight:900;color:{avg_d['color']};line-height:1;letter-spacing:-2px;">{avg_aqi:.0f}</div>
@@ -644,25 +666,25 @@ else:
 
     # ── 10-Day Forecast Chart ─────────────────────────────────────────────────
     st.markdown("""
-    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;padding:24px 24px 8px;margin-bottom:22px;animation:fadeUp 0.6s 0.3s ease both;box-shadow:0 2px 12px rgba(0,0,0,0.04);">
-      <div style="font-size:1rem;font-weight:800;color:#0f172a;margin-bottom:3px;">📈 10-Day AQI Forecast</div>
-      <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:16px;">Prophet model predictions with 95% confidence interval</div>
+    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:16px 18px 4px;margin-bottom:12px;animation:fadeUp 0.6s 0.3s ease both;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+      <div style="font-size:0.92rem;font-weight:800;color:#0f172a;margin-bottom:2px;">📈 10-Day AQI Forecast</div>
+      <div style="font-size:0.74rem;color:#94a3b8;margin-bottom:10px;">Prophet model predictions with 95% confidence interval</div>
     """, unsafe_allow_html=True)
 
     fig = go.Figure()
     fig.add_trace(go.Scatter(
-        x=pd.concat([fc10['ds'], fc10['ds'][::-1]]),
-        y=pd.concat([fc10['yhat_upper'].clip(upper=600), fc10['yhat_lower'].clip(lower=0)[::-1]]),
+        x=pd.concat([forecast_10days['ds'], forecast_10days['ds'][::-1]]),
+        y=pd.concat([forecast_10days['yhat_upper'].clip(upper=600), forecast_10days['yhat_lower'].clip(lower=0)[::-1]]),
         fill='toself', fillcolor=f'rgba({int(avg_d["color"][1:3],16)},{int(avg_d["color"][3:5],16)},{int(avg_d["color"][5:7],16)},0.08)',
         line=dict(color='rgba(0,0,0,0)'), name='Confidence Band', hoverinfo='skip',
     ))
-    dot_colors = [get_aqi_cat(v)[1]['color'] for v in fc10['yhat']]
+    dot_colors = [get_aqi_category(v)[1]['color'] for v in forecast_10days['yhat']]
     fig.add_trace(go.Scatter(
-        x=fc10['ds'], y=fc10['yhat'],
+        x=forecast_10days['ds'], y=forecast_10days['yhat'],
         mode='lines+markers+text',
         line=dict(color='#0284c7', width=3.5),
         marker=dict(size=13, color=dot_colors, line=dict(color='white', width=2.5)),
-        text=[f"<b>{v:.0f}</b>" for v in fc10['yhat']],
+        text=[f"<b>{v:.0f}</b>" for v in forecast_10days['yhat']],
         textposition='top center',
         textfont=dict(size=12, color='#0f172a', family='Inter'),
         name='AQI Forecast',
@@ -695,12 +717,12 @@ else:
 
     with ch:
         st.markdown("""
-        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;padding:22px 24px 8px;
-          box-shadow:0 2px 12px rgba(0,0,0,0.04);animation:fadeUp 0.6s 0.4s ease both;">
-          <div style="font-size:1rem;font-weight:800;color:#0f172a;margin-bottom:3px;">📉 Historical Trend · Last 90 Days</div>
-          <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:14px;">Actual AQI vs Prophet model fit</div>
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px 4px;
+          box-shadow:0 2px 8px rgba(0,0,0,0.04);animation:fadeUp 0.6s 0.4s ease both;">
+          <div style="font-size:0.92rem;font-weight:800;color:#0f172a;margin-bottom:2px;">📉 Historical Trend · Last 90 Days</div>
+          <div style="font-size:0.74rem;color:#94a3b8;margin-bottom:10px;">Actual AQI vs Prophet model fit</div>
         """, unsafe_allow_html=True)
-        tail = pdata.tail(90)
+        tail = prophet_data.tail(90)
         fig2 = go.Figure()
         fig2.add_trace(go.Scatter(
             x=tail['ds'], y=tail['y'], mode='lines', name='Actual',
@@ -731,15 +753,15 @@ else:
 
     with ct:
         st.markdown("""
-        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;padding:22px 22px 16px;
-          box-shadow:0 2px 12px rgba(0,0,0,0.04);animation:fadeUp 0.6s 0.5s ease both;">
-          <div style="font-size:1rem;font-weight:800;color:#0f172a;margin-bottom:3px;">📋 Day-by-Day</div>
-          <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:16px;">Next 10 days forecast detail</div>
+        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px 10px;
+          box-shadow:0 2px 8px rgba(0,0,0,0.04);animation:fadeUp 0.6s 0.5s ease both;">
+          <div style="font-size:0.92rem;font-weight:800;color:#0f172a;margin-bottom:2px;">📋 Day-by-Day</div>
+          <div style="font-size:0.74rem;color:#94a3b8;margin-bottom:10px;">Next 10 days forecast detail</div>
         """, unsafe_allow_html=True)
         rows = ""
-        for i, row in fc10.iterrows():
+        for i, row in forecast_10days.iterrows():
             v = row['yhat']
-            cat, d = get_aqi_cat(v)
+            cat, d = get_aqi_category(v)
             rows += f"""
             <tr style="border-bottom:1px solid #f1f5f9;transition:background 0.15s;"
                 onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background=''">
@@ -766,18 +788,18 @@ else:
         </table>
         </div>""", unsafe_allow_html=True)
 
-    st.markdown("<div style='height:22px'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='height:10px'></div>", unsafe_allow_html=True)
 
     # ── Distribution chart ────────────────────────────────────────────────────
     st.markdown("""
-    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:20px;padding:22px 24px 8px;
-      box-shadow:0 2px 12px rgba(0,0,0,0.04);animation:fadeUp 0.6s 0.6s ease both;">
-      <div style="font-size:1rem;font-weight:800;color:#0f172a;margin-bottom:3px;">📊 Historical AQI Distribution</div>
-      <div style="font-size:0.78rem;color:#94a3b8;margin-bottom:14px;">Days per AQI category · entire historical dataset</div>
+    <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px 4px;
+      box-shadow:0 2px 8px rgba(0,0,0,0.04);animation:fadeUp 0.6s 0.6s ease both;">
+      <div style="font-size:0.92rem;font-weight:800;color:#0f172a;margin-bottom:2px;">📊 Historical AQI Distribution</div>
+      <div style="font-size:0.74rem;color:#94a3b8;margin-bottom:10px;">Days per AQI category · entire historical dataset</div>
     """, unsafe_allow_html=True)
     bars = {}
-    for _, row in pdata.iterrows():
-        cat, _ = get_aqi_cat(row['y'])
+    for _, row in prophet_data.iterrows():
+        cat, _ = get_aqi_category(row['y'])
         bars[cat] = bars.get(cat, 0) + 1
     x_v = [c for c in AQI_CATEGORIES if c in bars]
     y_v = [bars[c] for c in x_v]
